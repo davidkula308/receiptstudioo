@@ -28,3 +28,13 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Receipt fields have one current value: `OcrItem.value` in `src/lib/receipt-engine.ts`. Edits, Randomize, saving, loading and both canvases read and write only that; `text` is the untouched OCR reading. Why: a second "replacement" copy let the preview drift from the editor.
+- All canvas drawing and template storage live in `src/lib/receipt-engine.ts`; `drawGenerated` always ends with `drawWatermark`. Why: preview and export must be the same watermarked image.
+- Templates stay in the browser IndexedDB database `ReceiptStudioDemoDB` / store `templates`. Why: keeps templates saved by earlier versions loading.
+- Licensing is decided on the server: pure rules in `src/lib/license-rules.ts`, database work in `src/lib/licensing.server.ts`, server functions in `src/lib/licensing.functions.ts`. Licensing tables have RLS with no policies and are reached only through the service-role client. Why: the browser must never read keys, codes or sessions.
+- License keys, device tokens and admin sessions are stored as SHA-256 hashes; the admin code as salted PBKDF2. Why: a database leak must not reveal usable secrets.
+- `/admin` is not behind the license gate; every admin server function checks the admin session token itself. Why: the seller's own device has no license.
+- Theme and editor height come from `src/lib/app-settings.tsx` (localStorage). Why: one place for device preferences.
