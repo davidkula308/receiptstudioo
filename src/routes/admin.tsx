@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Check, Copy, KeyRound, LogOut } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { AdminTemplates } from "@/components/AdminTemplates";
 import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,9 +24,9 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { title },
-      { name: "description", content: "License and customer management for Receipt Studio." },
+      { name: "description", content: "License, customer and template management for Receipt Studio." },
       { property: "og:title", content: title },
-      { property: "og:description", content: "License and customer management for Receipt Studio." },
+      { property: "og:description", content: "License, customer and template management for Receipt Studio." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -173,6 +174,8 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: () => void 
       </div>
 
       <GenerateLicense token={token} onCreated={refresh} />
+
+      <AdminTemplates token={token} />
 
       <Card title={`Registered software users (${rows.length})`}>
         {q.isLoading ? (

@@ -72,7 +72,7 @@ function SettingsPage() {
 
           <Card
             title="Editor height"
-            hint="Height of the rows and inputs in the field editor. Images and previews keep their own size."
+            hint="Height of the Edit, Randomize, Save and Cancel controls that appear on the image. Images keep their own size."
           >
             <div className="flex items-center gap-4">
               <Label htmlFor="editor-height" className="sr-only">

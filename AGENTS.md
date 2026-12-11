@@ -33,7 +33,10 @@ use the editor.
 
 - Receipt fields have one current value: `OcrItem.value` in `src/lib/receipt-engine.ts`. Edits, Randomize, saving, loading and both canvases read and write only that; `text` is the untouched OCR reading. Why: a second "replacement" copy let the preview drift from the editor.
 - All canvas drawing and template storage live in `src/lib/receipt-engine.ts`; `drawGenerated` always ends with `drawWatermark`. Why: preview and export must be the same watermarked image.
-- Templates stay in the browser IndexedDB database `ReceiptStudioDemoDB` / store `templates`. Why: keeps templates saved by earlier versions loading.
+- Templates a customer saves on their device stay in the browser IndexedDB database `ReceiptStudioDemoDB` / store `templates`. Why: keeps templates saved by earlier versions loading.
+- Templates the admin prepares live in the `studio_templates` table and the private `studio-templates` bucket, reached only through `src/lib/templates.server.ts`; reads need a valid device registration or admin session. Why: customers get ready-made templates without any browser access to the table.
+- Text detection runs in `src/lib/ocr.ts`; `buildItems` in the engine splits rows into locked labels and editable values. Locked items are never edited, randomized or redrawn. Why: headings must stay exactly as the image shows them.
+- `src/components/ReceiptEditor.tsx` is the only editing surface (studio and admin): overlays on one canvas drawn by `drawGenerated`. Why: the preview is the edit, so the two cannot differ.
 - Licensing is decided on the server: pure rules in `src/lib/license-rules.ts`, database work in `src/lib/licensing.server.ts`, server functions in `src/lib/licensing.functions.ts`. Licensing tables have RLS with no policies and are reached only through the service-role client. Why: the browser must never read keys, codes or sessions.
 - License keys, device tokens and admin sessions are stored as SHA-256 hashes; the admin code as salted PBKDF2. Why: a database leak must not reveal usable secrets.
 - `/admin` is not behind the license gate; every admin server function checks the admin session token itself. Why: the seller's own device has no license.

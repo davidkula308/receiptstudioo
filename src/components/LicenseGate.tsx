@@ -6,10 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Logo } from "@/components/AppHeader";
 import { activateLicenseFn, validateDeviceFn } from "@/lib/licensing.functions";
+import { clearDeviceToken, getDeviceId, getDeviceToken, setDeviceToken } from "@/lib/device";
 import type { RejectReason } from "@/lib/license-rules";
-
-const DEVICE_KEY = "rs-device-id";
-const TOKEN_KEY = "rs-device-token";
 
 const MESSAGES: Record<RejectReason, string> = {
   invalid: "That license key is not valid. Check it and try again.",
@@ -17,15 +15,6 @@ const MESSAGES: Record<RejectReason, string> = {
   revoked: "This license has been revoked. Contact your seller.",
   device_limit: "This license is already in use on its maximum number of devices.",
 };
-
-function getDeviceId(): string {
-  let id = localStorage.getItem(DEVICE_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(DEVICE_KEY, id);
-  }
-  return id;
-}
 
 type State = "checking" | "locked" | "unlocked";
 
@@ -42,7 +31,7 @@ export function LicenseGate({ children }: { children: ReactNode }) {
   const check = useCallback(async () => {
     setState("checking");
     try {
-      const token = localStorage.getItem(TOKEN_KEY);
+      const token = getDeviceToken();
       if (!token) {
         setState("locked");
         return;
@@ -52,7 +41,7 @@ export function LicenseGate({ children }: { children: ReactNode }) {
         setState("unlocked");
         return;
       }
-      localStorage.removeItem(TOKEN_KEY);
+      clearDeviceToken();
       setMessage(
         res.reason === "invalid"
           ? "This device is no longer registered. Enter your license key again."
@@ -80,7 +69,7 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     try {
       const res = await activate({ data: { key: key.trim(), deviceId: getDeviceId() } });
       if (res.ok) {
-        localStorage.setItem(TOKEN_KEY, res.token);
+        setDeviceToken(res.token);
         setState("unlocked");
       } else {
         setMessage(MESSAGES[res.reason]);
