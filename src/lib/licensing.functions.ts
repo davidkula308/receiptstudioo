@@ -14,8 +14,8 @@ export const validateDeviceFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => lic.validateDevice(data.deviceId, data.token));
 
 export const adminLoginFn = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ code: z.string().min(1).max(64) }).parse(d))
-  .handler(async ({ data }) => ({ token: await lic.adminLogin(data.code) }));
+  .inputValidator((d) => z.object({ code: z.string().min(1).max(64), password: z.string().min(1).max(64) }).parse(d))
+  .handler(async ({ data }) => ({ token: await lic.adminLogin(data.code, data.password) }));
 
 export const adminLogoutFn = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ token }).parse(d))

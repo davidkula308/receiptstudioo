@@ -103,7 +103,7 @@ function SettingsPage() {
             </div>
           </Card>
 
-          <Card title="Admin Panel" hint="For the software seller: manage customers and license keys. Needs the admin code.">
+          <Card title="Admin Panel" hint="For the software seller: manage customers and license keys. Needs the admin code and license manager password.">
             <Button variant="outline" asChild>
               <Link to="/admin">
                 <ShieldCheck /> Open Admin Panel

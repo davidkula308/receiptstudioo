@@ -13,6 +13,7 @@ import {
 
 // Used only until the administrator sets their own code; after that the stored hash wins.
 const DEFAULT_ADMIN_CODE = "4300";
+const DEFAULT_LICENSE_MANAGER_PASSWORD_HASH = "8a288c6433c42b1253d39c09aebc208b61802cf618be088029cd6e4a44b21dde";
 const SESSION_MS = 8 * 60 * 60 * 1000;
 
 const enc = new TextEncoder();
@@ -56,8 +57,17 @@ async function verifyAdminCode(code: string): Promise<boolean> {
   return safeEqual(await hashCode(code, data.code_salt), data.code_hash);
 }
 
-export async function adminLogin(code: string): Promise<string | null> {
+async function verifyLicenseManagerPassword(password: string): Promise<boolean> {
+  const configuredHash = process.env["LICENSE_MANAGER_PASSWORD_SHA256"]?.trim().toLowerCase();
+  const expectedHash = configuredHash && /^[a-f0-9]{64}$/.test(configuredHash)
+    ? configuredHash
+    : DEFAULT_LICENSE_MANAGER_PASSWORD_HASH;
+  return safeEqual(await sha256Hex(password), expectedHash);
+}
+
+export async function adminLogin(code: string, licenseManagerPassword: string): Promise<string | null> {
   if (!(await verifyAdminCode(code))) return null;
+  if (!(await verifyLicenseManagerPassword(licenseManagerPassword))) return null;
   const token = randomHex(32);
   await supabaseAdmin.from("admin_sessions").delete().lt("expires_at", new Date().toISOString());
   const { error } = await supabaseAdmin.from("admin_sessions").insert({

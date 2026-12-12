@@ -96,10 +96,11 @@ function AdminPage() {
 function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
   const login = useServerFn(adminLoginFn);
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const m = useMutation({
-    mutationFn: (c: string) => login({ data: { code: c } }),
-    onSuccess: (res) => (res.token ? onSignIn(res.token) : setError("That admin code is not correct.")),
+    mutationFn: (credentials: { code: string; password: string }) => login({ data: credentials }),
+    onSuccess: (res) => (res.token ? onSignIn(res.token) : setError("The admin code or license manager password is not correct.")),
     onError: () => setError("Could not reach the server. Try again."),
   });
   return (
@@ -110,7 +111,7 @@ function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             setError("");
-            if (code) m.mutate(code);
+            if (code && password) m.mutate({ code, password });
           }}
         >
           <div className="space-y-1.5">
@@ -123,12 +124,22 @@ function Login({ onSignIn }: { onSignIn: (token: string) => void }) {
               autoComplete="off"
             />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="license-manager-password">License manager password</Label>
+            <Input
+              id="license-manager-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="off"
+            />
+          </div>
           {error && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
           )}
-          <Button type="submit" className="w-full" disabled={m.isPending}>
+          <Button type="submit" className="w-full" disabled={m.isPending || !code || !password}>
             {m.isPending ? "Checking…" : "Open Admin Panel"}
           </Button>
         </form>
