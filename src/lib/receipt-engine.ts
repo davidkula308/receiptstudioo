@@ -56,8 +56,11 @@ export interface Template {
   updatedAt: number;
 }
 
-// One font the app always has; its width is fitted to each piece of text with `scaleX`.
-export const DEFAULT_FAMILY = 'Inter, "Helvetica Neue", Arial, sans-serif';
+// Typefaces the lettering in an image is compared with; the closest one is kept per piece of text.
+const FAMILIES = ["Inter", "Roboto", '"Open Sans"', '"IBM Plex Sans"', '"DM Sans"', "Arial", '"Roboto Mono"'];
+const WEIGHTS = [400, 500, 600, 700];
+const stack = (family: string) => `${family}, "Helvetica Neue", Arial, sans-serif`;
+export const DEFAULT_FAMILY = stack("Inter");
 const DEFAULT_STYLE: TextStyle = { fontSize: 18, fontWeight: 600, color: "#172033", align: "left" };
 
 export const isModified = (it: OcrItem) => it.value !== it.text;
@@ -362,7 +365,7 @@ function ink(ctx: CanvasRenderingContext2D, text: string, weight: number, size: 
 export async function ensureFonts(): Promise<void> {
   if (typeof document === "undefined" || !document.fonts) return;
   try {
-    await Promise.all([400, 500, 600, 700].map((w) => document.fonts.load(`${w} 20px Inter`)));
+    await Promise.all(FAMILIES.flatMap((f) => WEIGHTS.map((w) => document.fonts.load(`${w} 20px ${f}`))));
   } catch {
     // The fallback fonts in the stack are used instead.
   }
@@ -381,25 +384,34 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)] ?? 0;
 };
 
+interface Fit {
+  family: string;
+  weight: number;
+  size: number;
+  scaleX: number;
+  /** How far the same words drawn in this typeface are from the original pixels (0 = identical). */
+  err: number;
+}
+interface Measured {
+  style: TextStyle;
+  box: Box;
+  /** The best fit for each typeface; empty when the text could not be measured. */
+  fits: Fit[];
+}
+
 /**
- * Size, weight, colour, width and background for one piece of text, measured from the image,
- * with the box tightened to the lettering itself: the size that makes the same words as tall
- * as the original, the stretch that makes them as wide, the weight whose ink coverage is
- * closest, the colour of the strokes and the colour around them.
+ * Colour, background and tight box for one piece of text, measured from the image, plus how
+ * well each typeface reproduces it: the size that makes the same words as tall as the original,
+ * the stretch that makes them as wide, and the weight whose pixels are closest.
  */
-export function estimateStyle(
-  source: HTMLCanvasElement,
-  ocrBox: Box,
-  text: string,
-  side: RawItem["side"],
-): { style: TextStyle; box: Box } {
+function measureItem(source: HTMLCanvasElement, ocrBox: Box, text: string, side: RawItem["side"]): Measured {
   const W = source.width;
   const H = source.height;
   const alignOf = (b: Box): TextStyle["align"] => {
     const cx = (b.x0 + b.x1) / 2;
     return side === "right" ? "right" : side === "alone" && Math.abs(cx - W / 2) < W * 0.04 ? "center" : "left";
   };
-  const fallback = {
+  const fallback: Measured = {
     style: {
       ...DEFAULT_STYLE,
       fontSize: Math.max(8, (ocrBox.y1 - ocrBox.y0) * 1.1),
@@ -407,6 +419,7 @@ export function estimateStyle(
       fontFamily: DEFAULT_FAMILY,
     },
     box: ocrBox,
+    fits: [],
   };
   try {
     const sctx = source.getContext("2d", { willReadFrequently: true });
@@ -479,54 +492,43 @@ export function estimateStyle(
     const bh = Math.max(2, box.y1 - box.y0);
     const col = [Math.round(r / n), Math.round(g / n), Math.round(b / n)] as const;
     const full = Math.max(1, dist(col));
-    let cover = 0;
-    for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) cover += Math.min(1, dist(at(x, y)) / full);
-    const coverage = cover / (bw * bh);
-
-    const fit = (weight: number) => {
-      const m = ink(scratch, text, weight, 100, DEFAULT_FAMILY);
-      const size = (100 * bh) / Math.max(1, m.asc + m.desc);
-      const stretch = bw / ((m.w * size) / 100);
-      // A stretch far from 1 means OCR misread the words, so the width cannot be trusted.
-      return { size, scaleX: stretch > 0.75 && stretch < 1.35 ? stretch : 1 };
-    };
-
-    // Weight: draw the same words at each weight and keep the one with the closest ink coverage.
-    let weight = 500;
-    let diff = Infinity;
-    scratch.canvas.width = Math.ceil(bw) + 4;
-    scratch.canvas.height = Math.ceil(bh) + 4;
-    for (const w of [400, 500, 600, 700]) {
-      const f = fit(w);
-      const m = ink(scratch, text, w, f.size, DEFAULT_FAMILY);
-      scratch.setTransform(1, 0, 0, 1, 0, 0);
-      scratch.fillStyle = "#fff";
-      scratch.fillRect(0, 0, scratch.canvas.width, scratch.canvas.height);
-      scratch.fillStyle = "#000";
-      scratch.setTransform(f.scaleX, 0, 0, 1, 2, 2 + m.asc);
-      scratch.fillText(text, m.left, 0);
-      scratch.setTransform(1, 0, 0, 1, 0, 0);
-      const d = scratch.getImageData(0, 0, scratch.canvas.width, scratch.canvas.height).data;
-      let c = 0;
-      for (let i = 0; i < d.length; i += 4) c += 1 - (d[i] ?? 255) / 255;
-      const delta = Math.abs(c / (bw * bh) - coverage);
-      if (delta < diff) {
-        diff = delta;
-        weight = w;
-      }
+    // How much ink each pixel of the original lettering holds, 0 to 1.
+    const original = new Float32Array(bw * bh);
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) original[y * bw + x] = Math.min(1, dist(at(tx0 + x, ty0 + y)) / full);
     }
-    const best = fit(weight);
+
+    scratch.canvas.width = bw;
+    scratch.canvas.height = bh;
+    const fits = FAMILIES.map((name): Fit => {
+      const family = stack(name);
+      let best: Fit = { family, weight: 500, size: bh, scaleX: 1, err: Infinity };
+      for (const weight of WEIGHTS) {
+        const ref = ink(scratch, text, weight, 100, family);
+        const size = (100 * bh) / Math.max(1, ref.asc + ref.desc);
+        const stretch = bw / ((ref.w * size) / 100);
+        // A stretch far from 1 means OCR misread the words, so the width cannot be trusted.
+        const scaleX = stretch > 0.75 && stretch < 1.35 ? stretch : 1;
+        const m = ink(scratch, text, weight, size, family);
+        scratch.setTransform(1, 0, 0, 1, 0, 0);
+        scratch.fillStyle = "#fff";
+        scratch.fillRect(0, 0, bw, bh);
+        scratch.fillStyle = "#000";
+        scratch.setTransform(scaleX, 0, 0, 1, 0, m.asc);
+        scratch.fillText(text, m.left, 0);
+        scratch.setTransform(1, 0, 0, 1, 0, 0);
+        const d = scratch.getImageData(0, 0, bw, bh).data;
+        let sum = 0;
+        for (let i = 0; i < original.length; i++) sum += Math.abs(1 - (d[i * 4] ?? 255) / 255 - (original[i] ?? 0));
+        const err = sum / original.length;
+        if (err < best.err) best = { family, weight, size, scaleX, err };
+      }
+      return best;
+    });
     return {
-      style: {
-        fontSize: Math.round(best.size * 100) / 100,
-        fontWeight: weight,
-        color: `rgb(${col.join(",")})`,
-        align: alignOf(box),
-        fontFamily: DEFAULT_FAMILY,
-        scaleX: Math.round(best.scaleX * 1000) / 1000,
-        bg: bgCss,
-      },
+      style: { ...DEFAULT_STYLE, color: `rgb(${col.join(",")})`, align: alignOf(box), bg: bgCss },
       box,
+      fits,
     };
   } catch {
     // Reading pixels can fail on some images; fall back to a plain style.
@@ -534,15 +536,37 @@ export function estimateStyle(
   }
 }
 
+/**
+ * Gives every piece of text the look measured from the image. One typeface is chosen for the
+ * whole image (the one closest across all its text); a single piece keeps a different one only
+ * when that is clearly closer, such as a monospaced address.
+ */
 export function styleItems(raw: RawItem[], image: HTMLImageElement): OcrItem[] {
   const source = imageCanvas(image);
-  return raw.map((r) => ({
-    text: r.text,
-    value: r.text,
-    type: r.type,
-    locked: r.locked,
-    ...estimateStyle(source, r.box, r.text, r.side),
-  }));
+  const measured = raw.map((r) => measureItem(source, r.box, r.text, r.side));
+  const totals = new Map<string, number>();
+  for (const m of measured) for (const f of m.fits) totals.set(f.family, (totals.get(f.family) ?? 0) + f.err);
+  const overall = [...totals.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] ?? DEFAULT_FAMILY;
+  return raw.map((r, i) => {
+    const m = measured[i];
+    const base = { text: r.text, value: r.text, type: r.type, locked: r.locked };
+    if (!m) return { ...base, box: r.box, style: { ...DEFAULT_STYLE } };
+    const shared = m.fits.find((f) => f.family === overall);
+    const own = [...m.fits].sort((a, b) => a.err - b.err)[0];
+    const fit = shared && own && own.err < shared.err * 0.85 ? own : (shared ?? own);
+    if (!fit) return { ...base, box: m.box, style: m.style };
+    return {
+      ...base,
+      box: m.box,
+      style: {
+        ...m.style,
+        fontFamily: fit.family,
+        fontWeight: fit.weight,
+        fontSize: Math.round(fit.size * 100) / 100,
+        scaleX: Math.round(fit.scaleX * 1000) / 1000,
+      },
+    };
+  });
 }
 
 // The watermark is part of every generated image, exported or not. It is not optional
@@ -640,26 +664,50 @@ export function exportDataUrl(image: HTMLImageElement, items: OcrItem[]): string
   return c.toDataURL("image/png");
 }
 
-// Template storage: same browser database as earlier versions, so saved templates keep loading.
+// Storage on this device. Same browser database and `templates` store as earlier versions, so
+// saved templates keep loading; version 2 only adds the `drafts` store beside it.
 const DB = "ReceiptStudioDemoDB";
 const STORE = "templates";
+const DRAFTS = "drafts";
+export const MAX_DRAFTS = 12;
+
+/** Work in progress, saved automatically while editing. */
+export interface Draft {
+  id: string;
+  name: string;
+  imageData: string;
+  ocrItems: OcrItem[];
+  updatedAt: number;
+}
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((ok, no) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: "id" });
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      for (const name of [STORE, DRAFTS]) {
+        if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name, { keyPath: "id" });
+      }
+    };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => no(r.error);
   });
 }
 
-export async function allTemplates(): Promise<Template[]> {
+async function run<T>(store: string, mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await openDB();
-  const rows = await new Promise<unknown[]>((ok, no) => {
-    const r = d.transaction(STORE).objectStore(STORE).getAll();
-    r.onsuccess = () => ok(r.result as unknown[]);
-    r.onerror = () => no(r.error);
-  });
+  try {
+    return await new Promise<T>((ok, no) => {
+      const r = op(d.transaction(store, mode).objectStore(store));
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => no(r.error);
+    });
+  } finally {
+    d.close();
+  }
+}
+
+export async function allTemplates(): Promise<Template[]> {
+  const rows = await run<unknown[]>(STORE, "readonly", (s) => s.getAll());
   return rows
     .map((row) => {
       const t = row as Partial<Template>;
@@ -677,12 +725,46 @@ export async function allTemplates(): Promise<Template[]> {
 }
 
 export async function putTemplate(t: Template): Promise<void> {
-  const d = await openDB();
-  await new Promise<void>((ok, no) => {
-    const r = d.transaction(STORE, "readwrite").objectStore(STORE).put(t);
-    r.onsuccess = () => ok();
-    r.onerror = () => no(r.error);
-  });
+  await run(STORE, "readwrite", (s) => s.put(t));
+}
+
+export async function deleteTemplate(id: string): Promise<void> {
+  await run(STORE, "readwrite", (s) => s.delete(id));
+}
+
+/** The drafts that no longer fit: everything after the newest `max`. */
+export function draftsToDrop<T extends { id: string; updatedAt: number }>(drafts: T[], max = MAX_DRAFTS): string[] {
+  return [...drafts]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(max)
+    .map((d) => d.id);
+}
+
+export async function allDrafts(): Promise<Draft[]> {
+  const rows = await run<unknown[]>(DRAFTS, "readonly", (s) => s.getAll());
+  return rows
+    .map((row) => {
+      const d = row as Partial<Draft>;
+      return {
+        id: String(d.id ?? ""),
+        name: String(d.name ?? "Untitled"),
+        imageData: String(d.imageData ?? ""),
+        ocrItems: normalizeItems(d.ocrItems),
+        updatedAt: Number(d.updatedAt ?? 0),
+      };
+    })
+    .filter((d) => d.id && d.imageData)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Saves a draft and drops the oldest ones beyond the limit. */
+export async function putDraft(draft: Draft): Promise<void> {
+  await run(DRAFTS, "readwrite", (s) => s.put(draft));
+  for (const id of draftsToDrop(await allDrafts())) await deleteDraft(id);
+}
+
+export async function deleteDraft(id: string): Promise<void> {
+  await run(DRAFTS, "readwrite", (s) => s.delete(id));
 }
 
 export function loadImage(src: string): Promise<HTMLImageElement> {

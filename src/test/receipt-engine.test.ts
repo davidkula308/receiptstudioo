@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildItems,
+  draftsToDrop,
   isModified,
   normalizeItems,
   randomFor,
@@ -139,5 +140,13 @@ describe("labels and values", () => {
     expect(by("2025-01-14 09:32:11")).toMatchObject({ locked: false, type: "date" });
     expect(by("1,250.00 USDT")).toMatchObject({ locked: false, type: "amount" });
     expect(by("TRON")).toMatchObject({ locked: false, type: "network" });
+  });
+});
+
+describe("drafts", () => {
+  it("only the 12 most recently worked-on drafts are kept", () => {
+    const drafts = Array.from({ length: 14 }, (_, i) => ({ id: `d${i}`, updatedAt: i }));
+    expect(draftsToDrop(drafts).sort()).toEqual(["d0", "d1"]);
+    expect(draftsToDrop(drafts.slice(0, 12))).toEqual([]);
   });
 });
