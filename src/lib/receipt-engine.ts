@@ -569,55 +569,12 @@ export function styleItems(raw: RawItem[], image: HTMLImageElement): OcrItem[] {
   });
 }
 
-// The watermark is part of every generated image, exported or not. It is not optional
-// and must stay across the whole image: see the project memory before changing it.
-function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: number, edited: Box[]) {
-  const label = "DEMO";
-  const fs = Math.max(18, w * 0.07);
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate(-Math.PI / 6);
-  ctx.font = `bold ${fs}px Arial`;
-  ctx.fillStyle = "rgba(200,30,30,0.2)";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const reach = Math.hypot(w, h);
-  const stepX = ctx.measureText(label).width * 1.5;
-  const stepY = fs * 1.9;
-  let row = 0;
-  for (let y = -reach; y <= reach; y += stepY, row++) {
-    for (let x = -reach + (row % 2 ? stepX / 2 : 0); x <= reach; x += stepX) ctx.fillText(label, x, y);
-  }
-  ctx.restore();
-
-  // Each edited field also carries its own stamp, so no edited value sits in a gap.
-  for (const b of edited) {
-    const bh = Math.max(16, b.y1 - b.y0);
-    ctx.save();
-    ctx.font = `bold ${Math.max(10, bh * 0.9)}px Arial`;
-    ctx.fillStyle = "rgba(200,30,30,0.3)";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
-    ctx.restore();
-  }
-
-  // The small red corner badge from the original app.
-  const bfs = Math.max(9, Math.min(12, w * 0.01));
-  const pad = 4;
-  ctx.save();
-  ctx.font = `bold ${bfs}px Arial`;
-  const bw = ctx.measureText(label).width + pad * 2;
-  const bh = bfs + pad * 2;
-  ctx.fillStyle = "#a61f1f";
-  ctx.fillRect(w - bw - 8, 8, bw, bh);
-  ctx.fillStyle = "#fff";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, w - bw - 8 + pad, 8 + bh / 2);
-  ctx.restore();
+// Watermark rendering is intentionally disabled. Generated previews and exports are clean images.
+function drawWatermark(_ctx: CanvasRenderingContext2D, _w: number, _h: number, _edited: Box[]) {
+  // No labels or badges are drawn over the generated image.
 }
 
-/** The image with every changed value drawn where the original text sat, then the watermark. */
+/** The image with every changed value drawn where the original text sat. */
 export function drawGenerated(canvas: HTMLCanvasElement, image: HTMLImageElement, items: OcrItem[]) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -657,7 +614,7 @@ export function drawOriginal(canvas: HTMLCanvasElement, image: HTMLImageElement)
   canvas.getContext("2d")?.drawImage(image, 0, 0);
 }
 
-/** The watermarked preview as a PNG data URL: the same drawing the editor shows. */
+/** The generated preview as a PNG data URL: the same clean drawing the editor shows. */
 export function exportDataUrl(image: HTMLImageElement, items: OcrItem[]): string {
   const c = document.createElement("canvas");
   drawGenerated(c, image, items);

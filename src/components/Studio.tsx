@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
+import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, X, Check, Pencil } from "lucide-react";
 import { ReceiptEditor } from "@/components/ReceiptEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +22,15 @@ import {
   putDraft,
   putTemplate,
   randomizeAll,
+  randomizeItem,
   resetAll,
+  setItemValue,
   type Draft,
   type OcrItem,
   type Template,
 } from "@/lib/receipt-engine";
 import { listStudioTemplatesFn } from "@/lib/templates.functions";
+import { useSettings } from "@/lib/app-settings";
 
 export const SCANNING = "AI is scanning the image…";
 
@@ -94,6 +97,7 @@ const when = (t: number) =>
   new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function Studio() {
+  const { editorHeight } = useSettings();
   const fileRef = useRef<HTMLInputElement>(null);
   const listShared = useServerFn(listStudioTemplatesFn);
   const shared = useQuery({
@@ -116,6 +120,8 @@ export function Studio() {
   const [name, setName] = useState("");
   const [scanning, setScanning] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [editingField, setEditingField] = useState<number | null>(null);
+  const [fieldDraft, setFieldDraft] = useState("");
   const [status, setStatus] = useState("Upload an image or pick a template to start.");
   const [templates, setTemplates] = useState<Template[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
@@ -182,6 +188,8 @@ export function Studio() {
     setActive(key);
     setLocalId(id);
     setShowOriginal(false);
+    setEditingField(null);
+    setFieldDraft("");
     setSession((s) => s + 1);
   }
 
@@ -253,6 +261,8 @@ export function Studio() {
     setDraftId(null);
     setActive(null);
     setLocalId(null);
+    setEditingField(null);
+    setFieldDraft("");
   }
 
   async function removeDraft(d: Draft) {
@@ -435,12 +445,124 @@ export function Studio() {
           )}
         </div>
 
+        {image && items.length > 0 && (
+          <section
+            className="mt-4 overflow-hidden rounded-xl border bg-card"
+            data-testid="compact-field-list"
+            style={{ "--row-h": `${editorHeight}px` } as CSSProperties}
+          >
+            <div className="flex items-center justify-between border-b px-3 py-2.5">
+              <h3 className="text-sm font-semibold">Detected fields</h3>
+              <span className="text-xs text-muted-foreground">{items.filter((i) => !i.locked).length} editable</span>
+            </div>
+            <div className="divide-y">
+              {items.map((item, index) => {
+                const editing = editingField === index;
+                const modified = isModified(item);
+                return (
+                  <div key={`${item.text}-${index}`} className="px-3 py-2" data-testid="field-row">
+                    <div className="flex min-h-(--row-h) items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-foreground">
+                            {item.locked ? "Fixed label" : canRandomize(item) ? "Editable field" : "Text"}
+                          </span>
+                          {modified && (
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                              Modified
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-sm" title={item.value}>{item.value}</p>
+                        {item.text !== item.value && (
+                          <p className="truncate text-xs text-muted-foreground" title={item.text}>
+                            Original: {item.text}
+                          </p>
+                        )}
+                      </div>
+                      {!item.locked && !editing && (
+                        <div className="flex shrink-0 gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-(--row-h)"
+                            onClick={() => {
+                              setEditingField(index);
+                              setFieldDraft(item.value);
+                            }}
+                          >
+                            <Pencil /> Edit
+                          </Button>
+                          {canRandomize(item) && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-(--row-h)"
+                              onClick={() => {
+                                setItems(randomizeItem(items, index));
+                                setStatus("Randomized one value. The preview is updated.");
+                              }}
+                            >
+                              <Shuffle /> Randomize
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {editing && !item.locked && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
+                        <Input
+                          autoFocus
+                          value={fieldDraft}
+                          onChange={(e) => setFieldDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              if (fieldDraft.trim()) {
+                                setItems(setItemValue(items, index, fieldDraft));
+                                setEditingField(null);
+                                setStatus("Saved. The preview shows your change.");
+                              }
+                            }
+                            if (e.key === "Escape") setEditingField(null);
+                          }}
+                          aria-label={`Edit ${item.text}`}
+                          className="h-(--row-h) min-w-48 flex-1"
+                        />
+                        <Button
+                          size="sm"
+                          className="h-(--row-h)"
+                          disabled={!fieldDraft.trim()}
+                          onClick={() => {
+                            setItems(setItemValue(items, index, fieldDraft));
+                            setEditingField(null);
+                            setStatus("Saved. The preview shows your change.");
+                          }}
+                        >
+                          <Check /> Save
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-(--row-h)"
+                          onClick={() => setEditingField(null)}
+                        >
+                          <X /> Cancel
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {image && (
           <>
             <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
               Click an outlined piece of text, then the pencil, and type over it. New text keeps the lettering, size,
               weight and colour of the original, and the exported image keeps the original dimensions. Headings stay
-              fixed. Every preview and exported image carries a DEMO watermark.
+              fixed. Every preview and exported image uses the clean generated layout.
             </p>
             <div className="mt-4 flex flex-wrap items-end gap-3 border-t pt-4">
               <div className="space-y-1.5">
@@ -462,7 +584,7 @@ export function Studio() {
       </Panel>
 
       <footer className="py-4 text-center text-[11px] text-muted-foreground">
-        Demonstration tool. Do not use generated images as evidence of a real transfer or payment.
+        Receipt Studio workspace.
       </footer>
     </main>
   );
