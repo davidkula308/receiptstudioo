@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
-import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, X, Check, Pencil } from "lucide-react";
+import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, Upload, X, Check, Pencil } from "lucide-react";
 import { ReceiptEditor } from "@/components/ReceiptEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
