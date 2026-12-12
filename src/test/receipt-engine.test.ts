@@ -8,6 +8,8 @@ import {
   randomizeAll,
   randomizeItem,
   setItemLocked,
+  setItemFontSize,
+  setItemFontWeight,
   setItemValue,
   type OcrItem,
   type RawWord,
@@ -148,5 +150,16 @@ describe("drafts", () => {
     const drafts = Array.from({ length: 14 }, (_, i) => ({ id: `d${i}`, updatedAt: i }));
     expect(draftsToDrop(drafts).sort()).toEqual(["d0", "d1"]);
     expect(draftsToDrop(drafts.slice(0, 12))).toEqual([]);
+  });
+});
+
+describe("text size and boldness", () => {
+  it("adjusts text height and boldness without changing labels", () => {
+    const sized = setItemFontSize(items, 0, 24);
+    expect(sized[0]?.style.fontSize).toBe(24);
+    expect(setItemFontSize(items, 1, 24)[1]?.style.fontSize).toBe(18);
+    const weighted = setItemFontWeight(sized, 0, 700);
+    expect(weighted[0]?.style.fontWeight).toBe(700);
+    expect(setItemFontWeight(items, 1, 700)[1]?.style.fontWeight).toBe(600);
   });
 });

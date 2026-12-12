@@ -734,3 +734,50 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
     im.src = src;
   });
 }
+
+/** Pixel-match editable text back to the original lettering in the uploaded image. */
+export async function matchOriginalFontStyles(items: OcrItem[], image: HTMLImageElement): Promise<OcrItem[]> {
+  await ensureFonts();
+  const source = imageCanvas(image);
+  const measured = items.map((it) =>
+    !it.locked && it.box
+      ? measureItem(source, it.box, it.text, it.style.align === "right" ? "right" : it.style.align === "center" ? "alone" : "left")
+      : null,
+  );
+  const totals = new Map<string, number>();
+  for (const m of measured) for (const f of m?.fits ?? []) totals.set(f.family, (totals.get(f.family) ?? 0) + f.err);
+  const overall = [...totals.entries()].sort((a, b) => a[1] - b[1])[0]?.[0] ?? DEFAULT_FAMILY;
+
+  return items.map((it, i) => {
+    const m = measured[i];
+    if (!m) return it;
+    const shared = m.fits.find((f) => f.family === overall);
+    const own = [...m.fits].sort((a, b) => a.err - b.err)[0];
+    const fit = shared && own && own.err < shared.err * 0.85 ? own : (shared ?? own);
+    if (!fit) return { ...it, style: m.style };
+    return {
+      ...it,
+      style: {
+        ...m.style,
+        fontFamily: fit.family,
+        fontWeight: fit.weight,
+        fontSize: Math.round(fit.size * 100) / 100,
+        scaleX: Math.round(fit.scaleX * 1000) / 1000,
+      },
+    };
+  });
+}
+
+export function setItemFontSize(items: OcrItem[], index: number, fontSize: number): OcrItem[] {
+  if (!Number.isFinite(fontSize) || fontSize < 6 || fontSize > 120) return items;
+  return items.map((it, i) =>
+    i === index && !it.locked ? { ...it, style: { ...it.style, fontSize: Math.round(fontSize * 100) / 100 } } : it,
+  );
+}
+
+export function setItemFontWeight(items: OcrItem[], index: number, fontWeight: number): OcrItem[] {
+  if (!WEIGHTS.includes(fontWeight)) return items;
+  return items.map((it, i) =>
+    i === index && !it.locked ? { ...it, style: { ...it.style, fontWeight } } : it,
+  );
+}

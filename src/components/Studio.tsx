@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type ReactNode } from "react";
-import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, X, Check, Pencil } from "lucide-react";
+import { Download, Eye, RotateCcw, Save, ScanText, Shuffle, X, Check, Pencil, Sparkles, Columns2, Upload } from "lucide-react";
 import { ReceiptEditor } from "@/components/ReceiptEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,11 @@ import {
   randomizeItem,
   resetAll,
   setItemValue,
+  setItemFontSize,
+  setItemFontWeight,
+  matchOriginalFontStyles,
+  drawOriginal,
+  drawGenerated,
   type Draft,
   type OcrItem,
   type Template,
@@ -89,6 +94,47 @@ function Chips({
   );
 }
 
+function TemplateCards({
+  label,
+  rows,
+  active,
+}: {
+  label: string;
+  rows: { key: string; name: string; preview: string; open: () => void; remove?: () => void }[];
+  active: string | null;
+}) {
+  if (!rows.length) return null;
+  return (
+    <div className="mt-4">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" aria-label={label}>
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            className={`overflow-hidden rounded-xl border bg-background shadow-sm ${row.key === active ? "ring-2 ring-primary" : ""}`}
+          >
+            <button type="button" onClick={row.open} className="block w-full text-left">
+              <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-muted/50 p-2">
+                <img src={row.preview} alt="" className="max-h-full max-w-full object-contain" />
+              </div>
+              <div className="min-w-0 px-3 py-2">
+                <p className="truncate text-sm font-medium" title={row.name}>{row.name}</p>
+              </div>
+            </button>
+            {row.remove && (
+              <div className="border-t px-2 py-1.5">
+                <Button variant="ghost" size="sm" onClick={row.remove} className="h-8 w-full text-muted-foreground">
+                  <X /> Remove
+                </Button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Images opened from this device are already stored as data; others are copied at their full size.
 const imageData = (im: HTMLImageElement) =>
   im.src.startsWith("data:") ? im.src : imageCanvas(im).toDataURL("image/png");
@@ -120,6 +166,8 @@ export function Studio() {
   const [name, setName] = useState("");
   const [scanning, setScanning] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [previewLayout, setPreviewLayout] = useState<"image" | "split">("image");
+  const [matchingFonts, setMatchingFonts] = useState(false);
   const [editingField, setEditingField] = useState<number | null>(null);
   const [fieldDraft, setFieldDraft] = useState("");
   const [status, setStatus] = useState("Upload an image or pick a template to start.");
@@ -128,6 +176,8 @@ export function Studio() {
   // The draft this work is saved to automatically; none until something is uploaded or changed.
   const [draftId, setDraftId] = useState<string | null>(null);
   const savedImage = useRef<{ image: HTMLImageElement; data: string } | null>(null);
+  const originalCanvasRef = useRef<HTMLCanvasElement>(null);
+  const generatedCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const refreshTemplates = () =>
     allTemplates()
@@ -172,6 +222,14 @@ export function Studio() {
       .then(refreshDrafts)
       .catch(() => undefined);
   }, [image, items, name, draftId, scanning]);
+
+  useEffect(() => {
+    if (previewLayout !== "split" || !image) return;
+    const original = originalCanvasRef.current;
+    const generated = generatedCanvasRef.current;
+    if (original) drawOriginal(original, image);
+    if (generated) drawGenerated(generated, image, items);
+  }, [previewLayout, image, items, showOriginal]);
 
   function show(
     im: HTMLImageElement,
@@ -324,17 +382,20 @@ export function Studio() {
   const sharedRows = (shared.data?.templates ?? []).map((t) => ({
     key: `shared:${t.id}`,
     name: t.name,
+    preview: t.imageUrl,
     open: () => open(t.imageUrl, t.items, t.name, `shared:${t.id}`, null),
   }));
   const localRows = templates.map((t) => ({
     key: `local:${t.id}`,
     name: t.name,
+    preview: t.imageData,
     open: () => open(t.imageData, t.ocrItems, t.name, `local:${t.id}`, t.id),
     remove: () => void removeOriginal(t),
   }));
   const draftRows = drafts.map((d) => ({
     key: `draft:${d.id}`,
     name: `${d.name} · ${when(d.updatedAt)}`,
+    preview: d.imageData,
     open: () => openDraft(d),
     remove: () => void removeDraft(d),
   }));
@@ -364,9 +425,9 @@ export function Studio() {
           Upload an image and its text is found automatically. Name it and add it to Originals to reuse it; your
           edits are saved as drafts on this device as you work.
         </p>
-        <Chips label="Studio templates" rows={sharedRows} active={active} />
-        <Chips label="Originals" rows={localRows} active={active} />
-        <Chips label="Drafts" rows={draftRows} active={draftId ? `draft:${draftId}` : null} />
+        <TemplateCards label="Studio templates" rows={sharedRows} active={active} />
+        <TemplateCards label="Originals" rows={localRows} active={active} />
+        <TemplateCards label="Drafts" rows={draftRows} active={draftId ? `draft:${draftId}` : null} />
         {shared.isError && (
           <p className="mt-3 text-xs text-destructive">Could not load the studio templates. Reload to try again.</p>
         )}
@@ -385,6 +446,34 @@ export function Studio() {
       >
         {image && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (!image) return;
+                setMatchingFonts(true);
+                setStatus("AI is comparing the original lettering and matching the generated text…");
+                try {
+                  const matched = await matchOriginalFontStyles(items, image);
+                  setItems(matched);
+                  setStatus("Matched generated text to the original font, size and weight.");
+                } catch (e) {
+                  setStatus(e instanceof Error ? e.message : "Could not match the lettering.");
+                } finally {
+                  setMatchingFonts(false);
+                }
+              }}
+              disabled={!items.length || scanning || matchingFonts}
+            >
+              <Sparkles /> {matchingFonts ? "Matching…" : "AI match fonts"}
+            </Button>
+            <Button
+              variant={previewLayout === "split" ? "default" : "outline"}
+              aria-pressed={previewLayout === "split"}
+              onClick={() => setPreviewLayout((layout) => layout === "split" ? "image" : "split")}
+              disabled={scanning}
+            >
+              <Columns2 /> {previewLayout === "split" ? "Combined preview" : "Split preview"}
+            </Button>
             <Button
               variant="secondary"
               onClick={() => {
@@ -428,7 +517,26 @@ export function Studio() {
         </p>
 
         <div className="flex min-h-56 items-start justify-center rounded-xl border bg-muted/40 p-3 pb-16 sm:p-6 sm:pb-16">
-          {image ? (
+          {image && previewLayout === "split" ? (
+            <div className="grid w-full gap-4 lg:grid-cols-2">
+              <section className="min-w-0 rounded-xl border bg-card p-3">
+                <h3 className="mb-3 text-sm font-semibold">Original</h3>
+                <canvas
+                  ref={originalCanvasRef}
+                  data-testid="original-preview-canvas"
+                  className="block h-auto w-full rounded-md bg-white shadow-sm"
+                />
+              </section>
+              <section className="min-w-0 rounded-xl border bg-card p-3">
+                <h3 className="mb-3 text-sm font-semibold">Generated</h3>
+                <canvas
+                  ref={generatedCanvasRef}
+                  data-testid="generated-preview-canvas"
+                  className="block h-auto w-full rounded-md bg-white shadow-sm"
+                />
+              </section>
+            </div>
+          ) : image ? (
             <ReceiptEditor
               key={session}
               image={image}
@@ -528,6 +636,33 @@ export function Studio() {
                           aria-label={`Edit ${item.text}`}
                           className="h-(--row-h) min-w-48 flex-1"
                         />
+                        <div className="flex w-full flex-wrap items-center gap-3 rounded-lg bg-muted/40 px-3 py-2">
+                          <Label htmlFor={`font-size-${index}`} className="text-xs">Text height</Label>
+                          <input
+                            id={`font-size-${index}`}
+                            type="range"
+                            min="6"
+                            max="120"
+                            step="1"
+                            value={Math.round(item.style.fontSize)}
+                            onChange={(e) => setItems(setItemFontSize(items, index, Number(e.target.value)))}
+                            className="min-w-32 flex-1 accent-primary"
+                            aria-label="Text height"
+                          />
+                          <span className="w-12 text-right text-xs tabular-nums">{Math.round(item.style.fontSize)}px</span>
+                          <Label htmlFor={`font-weight-${index}`} className="text-xs">Boldness</Label>
+                          <select
+                            id={`font-weight-${index}`}
+                            value={item.style.fontWeight}
+                            onChange={(e) => setItems(setItemFontWeight(items, index, Number(e.target.value)))}
+                            className="h-(--row-h) rounded-md border border-input bg-background px-2 text-sm"
+                          >
+                            <option value="400">Regular</option>
+                            <option value="500">Medium</option>
+                            <option value="600">Semi-bold</option>
+                            <option value="700">Bold</option>
+                          </select>
+                        </div>
                         <Button
                           size="sm"
                           className="h-(--row-h)"
